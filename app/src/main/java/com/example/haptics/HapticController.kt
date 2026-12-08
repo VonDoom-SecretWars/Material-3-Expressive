@@ -17,6 +17,8 @@ class HapticController(context: Context) {
     }
   }.getOrNull()
 
+  private val hasVibrator: Boolean = runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
+
   fun tick() {
     performEffect(
       predefined = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.EFFECT_TICK else -1,
@@ -43,7 +45,7 @@ class HapticController(context: Context) {
 
   fun doubleTick() {
     val vib = vibrator ?: return
-    if (!vib.hasVibrator()) return
+    if (!hasVibrator) return
     runCatching {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         val timings = longArrayOf(0L, 18L, 45L, 28L)
@@ -58,7 +60,7 @@ class HapticController(context: Context) {
 
   fun startAlarmPulse() {
     val vib = vibrator ?: return
-    if (!vib.hasVibrator()) return
+    if (!hasVibrator) return
     runCatching {
       val timings = longArrayOf(0L, 380L, 180L, 380L, 620L)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -72,6 +74,7 @@ class HapticController(context: Context) {
   }
 
   fun stopAlarmPulse() {
+    if (!hasVibrator) return
     runCatching {
       vibrator?.cancel()
     }
@@ -79,7 +82,7 @@ class HapticController(context: Context) {
 
   private fun performEffect(predefined: Int, durationMs: Long, amplitude: Int) {
     val vib = vibrator ?: return
-    if (!vib.hasVibrator()) return
+    if (!hasVibrator) return
     runCatching {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && predefined >= 0) {
         vib.vibrate(VibrationEffect.createPredefined(predefined))

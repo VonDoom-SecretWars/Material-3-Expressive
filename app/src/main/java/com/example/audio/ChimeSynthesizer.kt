@@ -6,12 +6,17 @@ import android.media.AudioTrack
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Real-time PCM audio chime synthesizer mirroring the Web Audio C-major arpeggio
@@ -20,24 +25,36 @@ import kotlinx.coroutines.launch
 class ChimeSynthesizer {
   private val sampleRate = 44100
   private var playbackJob: Job? = null
-  private val scope = CoroutineScope(Dispatchers.Default)
+  private val playbackMutex = Mutex()
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  private val cachedMarimbaPcm: ShortArray by lazy { renderArpeggioPcm(useTriangle = false) }
+  private val cachedTrianglePcm: ShortArray by lazy { renderArpeggioPcm(useTriangle = true) }
 
   fun playChime(tone: String = "marimba", singleBurst: Boolean = false) {
-    stop()
+    val prevJob = playbackJob
+    prevJob?.cancel()
     playbackJob = scope.launch {
-      val pcmData = renderArpeggioPcm(useTriangle = tone != "marimba")
-      do {
-        playBuffer(pcmData)
-        if (!singleBurst && isActive) {
-          delay(550L)
-        }
-      } while (!singleBurst && isActive)
+      prevJob?.join()
+      val pcmData = if (tone == "marimba") cachedMarimbaPcm else cachedTrianglePcm
+      playbackMutex.withLock {
+        do {
+          playBuffer(pcmData)
+          if (!singleBurst && isActive) {
+            delay(550L)
+          }
+        } while (!singleBurst && isActive)
+      }
     }
   }
 
   fun stop() {
     playbackJob?.cancel()
     playbackJob = null
+  }
+
+  fun release() {
+    stop()
+    scope.cancel()
   }
 
   private fun renderArpeggioPcm(useTriangle: Boolean): ShortArray {
@@ -73,12 +90,13 @@ class ChimeSynthesizer {
     }
   }
 
-  private fun playBuffer(pcm: ShortArray) {
+  private suspend fun playBuffer(pcm: ShortArray) {
     val minBuf = AudioTrack.getMinBufferSize(
       sampleRate,
       AudioFormat.CHANNEL_OUT_MONO,
       AudioFormat.ENCODING_PCM_16BIT,
     )
+    if (minBuf <= 0) return
     val bufferSize = maxOf(minBuf, pcm.size * 2)
     val track = try {
       AudioTrack.Builder()
@@ -106,13 +124,15 @@ class ChimeSynthesizer {
       track.write(pcm, 0, pcm.size)
       track.play()
       val durationMs = (pcm.size * 1000L) / sampleRate
-      Thread.sleep(durationMs + 40L)
-    } catch (_: InterruptedException) {
-      // Stopped cleanly
+      delay(durationMs + 40L)
+    } catch (c: CancellationException) {
+      throw c
     } catch (_: Throwable) {
       // AudioTrack unavailable in headless test environments
     } finally {
       runCatching {
+        track.pause()
+        track.flush()
         track.stop()
         track.release()
       }

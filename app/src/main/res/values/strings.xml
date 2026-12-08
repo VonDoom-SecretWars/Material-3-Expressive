@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Chronos</string>
+    <string name="app_name">Avengers:Doomsday Clock</string>
     <string name="brand_eyebrow">Avengers: Doomsday</string>
     <string name="greeting_morning">Good Morning</string>
     <string name="greeting_afternoon">Good Afternoon</string>
@@ -9,11 +9,25 @@
     <string name="tab_alarms">Alarms</string>
     <string name="tab_timer">Timer</string>
     <string name="tab_stopwatch">Stopwatch</string>
+    <string name="tab_aod">AOD</string>
+    <string name="action_sync">Sync</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_theme">Theme</string>
+    <string name="app_settings_title">App Settings</string>
+    <string name="app_name_editor_title">App Name Editor</string>
+    <string name="app_name_editor_hint">Enter custom app name…</string>
+    <string name="app_name_editor_helper">Updates the app name shown in the home header and settings.</string>
+    <string name="save_name">Save Name</string>
+    <string name="reset_default">Reset Default</string>
+    <string name="show_ampm_title">Show AM/PM</string>
+    <string name="show_ampm_subtitle">Display AM/PM badge in 12-hour clock &amp; AOD</string>
 
     <string name="cd_toggle_surface">Switch Light, Dark, or AMOLED surface</string>
-    <string name="cd_standby_mode">Enter StandBy Ambient mode</string>
+    <string name="cd_standby_mode">Turn on Always-On Display</string>
     <string name="cd_exit_standby">Exit StandBy mode</string>
     <string name="cd_open_theme_studio">Open Theme Studio</string>
+    <string name="cd_open_quick_menu">Open quick menu</string>
+    <string name="cd_close_quick_menu">Close quick menu</string>
     <string name="cd_close">Close</string>
     <string name="cd_morph_dial">Analog clock dial, tap to morph shape</string>
     <string name="cd_remove_city">Remove city</string>

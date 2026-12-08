@@ -1,17 +1,16 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,14 +25,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LocationSearching
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,91 +46,105 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.ClockCatalogs
 import com.example.model.ClockLayout
 import com.example.model.ClockThemeConfig
+import com.example.model.TimeSyncStatus
 import com.example.model.WorldCity
 import com.example.ui.components.AnalogClockDial
+import com.example.ui.components.ExpressiveSwitch
 import com.example.ui.theme.LocalExpressiveTokens
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun ClockTabScreen(
-  nowMillis: Long,
+  minuteTickMillis: Long,
+  secondTickFlow: StateFlow<Long>,
+  accurateMillisProvider: () -> Long,
+  isForeground: Boolean,
   theme: ClockThemeConfig,
+  syncStatus: TimeSyncStatus,
   worldCities: List<WorldCity>,
+  onOpenAddCity: () -> Unit,
+  onOpenTimeSync: () -> Unit,
   onTapDialToMorph: () -> Unit,
-  onAddCity: (WorldCity) -> Unit,
   onRemoveCity: (WorldCity) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  var showCityDialog by remember { mutableStateOf(false) }
-
   Column(
     modifier = modifier
       .fillMaxSize()
       .verticalScroll(rememberScrollState())
-      .padding(bottom = 112.dp),
+      .padding(bottom = 160.dp),
     verticalArrangement = Arrangement.spacedBy(20.dp),
   ) {
     HeroClockCard(
-      nowMillis = nowMillis,
+      minuteTickMillis = minuteTickMillis,
+      secondTickFlow = secondTickFlow,
+      accurateMillisProvider = accurateMillisProvider,
+      isForeground = isForeground,
       theme = theme,
+      syncStatus = syncStatus,
       onTapDialToMorph = onTapDialToMorph,
+      onClickTimeZoneChip = onOpenTimeSync,
     )
 
     WorldClockSection(
-      nowMillis = nowMillis,
+      minuteBucket = minuteTickMillis / 60_000L,
+      minuteTickMillis = minuteTickMillis,
+      activeTimeZoneId = syncStatus.activeTimeZoneId,
       use24h = theme.use24h,
+      showAmPm = theme.showAmPm,
       cities = worldCities,
-      onOpenAddCity = { showCityDialog = true },
+      onOpenAddCity = onOpenAddCity,
       onRemoveCity = onRemoveCity,
-    )
-  }
-
-  if (showCityDialog) {
-    AddCityDialog(
-      nowMillis = nowMillis,
-      use24h = theme.use24h,
-      existingCities = worldCities,
-      onSelectCity = { city ->
-        onAddCity(city)
-        showCityDialog = false
-      },
-      onDismiss = { showCityDialog = false },
     )
   }
 }
 
 @Composable
 fun HeroClockCard(
-  nowMillis: Long,
+  minuteTickMillis: Long,
+  secondTickFlow: StateFlow<Long>,
+  accurateMillisProvider: () -> Long,
+  isForeground: Boolean,
   theme: ClockThemeConfig,
+  syncStatus: TimeSyncStatus,
   onTapDialToMorph: () -> Unit,
+  onClickTimeZoneChip: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
   isAmbient: Boolean = false,
 ) {
   val colors = MaterialTheme.colorScheme
   val tokens = LocalExpressiveTokens.current
+  val glowColorState = rememberUpdatedState(
+    if (isAmbient) Color.Transparent else colors.primaryContainer.copy(alpha = 0.35f),
+  )
+  val isAmbientState = rememberUpdatedState(isAmbient)
 
   Surface(
     shape = RoundedCornerShape(tokens.radii.xl),
@@ -136,18 +155,20 @@ fun HeroClockCard(
     BoxWithConstraints(
       modifier = Modifier
         .fillMaxWidth()
-        .drawBehind {
-          if (!isAmbient) {
-            drawCircle(
-              brush = Brush.radialGradient(
-                colors = listOf(
-                  colors.primaryContainer.copy(alpha = 0.35f),
-                  Color.Transparent,
-                ),
-                center = Offset(size.width * 0.85f, size.height * 0.15f),
-                radius = size.maxDimension * 0.55f,
-              ),
+        .drawWithCache {
+          val glowBrush = if (!isAmbientState.value) {
+            Brush.radialGradient(
+              colors = listOf(glowColorState.value, Color.Transparent),
+              center = Offset(size.width * 0.85f, size.height * 0.15f),
+              radius = size.maxDimension * 0.55f,
             )
+          } else {
+            null
+          }
+          onDrawBehind {
+            if (glowBrush != null) {
+              drawRect(brush = glowBrush)
+            }
           }
         }
         .padding(horizontal = 24.dp, vertical = if (isAmbient) 32.dp else 28.dp),
@@ -161,12 +182,17 @@ fun HeroClockCard(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           AnalogClockDial(
-            nowMillis = nowMillis,
+            secondTickFlow = secondTickFlow,
+            minuteTickMillis = minuteTickMillis,
+            accurateMillisProvider = accurateMillisProvider,
+            timeZoneId = syncStatus.activeTimeZoneId,
             dialShape = theme.shape,
             handStyle = theme.handStyle,
             sweepMode = theme.sweepMode,
             showSeconds = theme.showSeconds,
             showNumbers = theme.showNumbers,
+            isAmbient = isAmbient,
+            isForeground = isForeground,
             onTapDial = onTapDialToMorph,
             dialDescription = stringResource(R.string.cd_morph_dial),
             size = if (isAmbient) 280.dp else 248.dp,
@@ -174,11 +200,14 @@ fun HeroClockCard(
           )
 
           DigitalReadoutBlock(
-            nowMillis = nowMillis,
+            minuteTickMillis = minuteTickMillis,
+            secondTickFlow = secondTickFlow,
             theme = theme,
+            syncStatus = syncStatus,
             centered = false,
             showDigits = true,
             isAmbient = isAmbient,
+            onClickTimeZoneChip = onClickTimeZoneChip,
             modifier = Modifier.weight(1f),
           )
         }
@@ -190,12 +219,17 @@ fun HeroClockCard(
         ) {
           if (theme.layout != ClockLayout.DIGITAL) {
             AnalogClockDial(
-              nowMillis = nowMillis,
+              secondTickFlow = secondTickFlow,
+              minuteTickMillis = minuteTickMillis,
+              accurateMillisProvider = accurateMillisProvider,
+              timeZoneId = syncStatus.activeTimeZoneId,
               dialShape = theme.shape,
               handStyle = theme.handStyle,
               sweepMode = theme.sweepMode,
               showSeconds = theme.showSeconds,
               showNumbers = theme.showNumbers,
+              isAmbient = isAmbient,
+              isForeground = isForeground,
               onTapDial = onTapDialToMorph,
               dialDescription = stringResource(R.string.cd_morph_dial),
               size = if (isAmbient || theme.layout == ClockLayout.ANALOG) 268.dp else 232.dp,
@@ -204,11 +238,14 @@ fun HeroClockCard(
           }
 
           DigitalReadoutBlock(
-            nowMillis = nowMillis,
+            minuteTickMillis = minuteTickMillis,
+            secondTickFlow = secondTickFlow,
             theme = theme,
+            syncStatus = syncStatus,
             centered = true,
             showDigits = theme.layout != ClockLayout.ANALOG,
             isAmbient = isAmbient,
+            onClickTimeZoneChip = onClickTimeZoneChip,
           )
         }
       }
@@ -216,24 +253,31 @@ fun HeroClockCard(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DigitalReadoutBlock(
-  nowMillis: Long,
+  minuteTickMillis: Long,
+  secondTickFlow: StateFlow<Long>,
   theme: ClockThemeConfig,
+  syncStatus: TimeSyncStatus,
   centered: Boolean,
   showDigits: Boolean,
   isAmbient: Boolean,
+  onClickTimeZoneChip: (() -> Unit)?,
   modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
   val tokens = LocalExpressiveTokens.current
 
-  val cal = remember(nowMillis) {
-    Calendar.getInstance().apply { timeInMillis = nowMillis }
+  val activeTz = remember(syncStatus.activeTimeZoneId) {
+    TimeZone.getTimeZone(syncStatus.activeTimeZoneId)
   }
-  val hrs = cal.get(Calendar.HOUR_OF_DAY)
-  val mins = cal.get(Calendar.MINUTE)
-  val secs = cal.get(Calendar.SECOND)
+  val cal = remember(activeTz) { Calendar.getInstance(activeTz) }
+  val minuteBucket = minuteTickMillis / 60_000L
+  val (hrs, mins) = remember(minuteBucket, activeTz) {
+    cal.timeInMillis = minuteTickMillis
+    cal.get(Calendar.HOUR_OF_DAY) to cal.get(Calendar.MINUTE)
+  }
 
   val hourStr = if (theme.use24h) {
     String.format(Locale.US, "%02d", hrs)
@@ -242,14 +286,24 @@ private fun DigitalReadoutBlock(
     (if (h12 == 0) 12 else h12).toString()
   }
   val minStr = String.format(Locale.US, "%02d", mins)
-  val secStr = String.format(Locale.US, "%02d", secs)
   val amPmStr = if (hrs >= 12) "PM" else "AM"
 
-  val dateText = remember(nowMillis / 60_000L) {
-    SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date(nowMillis))
+  val dateFormatter = remember(activeTz) {
+    SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).apply { timeZone = activeTz }
   }
-  val tzCity = remember {
-    TimeZone.getDefault().id.substringAfterLast('/').replace('_', ' ')
+  val dateText = remember(minuteBucket, dateFormatter) {
+    dateFormatter.format(Date(minuteTickMillis))
+  }
+  val tzLabel = remember(syncStatus.activeTimeZoneId, syncStatus.detectedPlaceName, theme.autoTimeZone, theme.autoInternetTime, syncStatus.lastSyncUtcMillis) {
+    val city = syncStatus.detectedPlaceName
+      ?: syncStatus.activeTimeZoneId.substringAfterLast('/').replace('_', ' ')
+    val suffix = when {
+      theme.autoTimeZone && theme.autoInternetTime && syncStatus.lastSyncUtcMillis != null -> " · Auto TZ · Net"
+      theme.autoTimeZone -> " · Auto TZ"
+      theme.autoInternetTime && syncStatus.lastSyncUtcMillis != null -> " · Net Sync"
+      else -> ""
+    }
+    "$city$suffix"
   }
 
   Column(
@@ -275,8 +329,9 @@ private fun DigitalReadoutBlock(
         )
 
         if (theme.showSeconds) {
-          Text(
-            text = secStr,
+          DigitalTimeSeconds(
+            secondTickFlow = secondTickFlow,
+            timeZoneId = syncStatus.activeTimeZoneId,
             style = MaterialTheme.typography.headlineMedium.copy(
               fontFamily = tokens.displayFamily,
               fontWeight = FontWeight.SemiBold,
@@ -287,12 +342,14 @@ private fun DigitalReadoutBlock(
           )
         }
 
-        if (!theme.use24h) {
+        if (!theme.use24h && theme.showAmPm) {
           Surface(
             shape = CircleShape,
             color = colors.tertiaryContainer,
             contentColor = colors.onTertiaryContainer,
-            modifier = Modifier.padding(bottom = 10.dp),
+            modifier = Modifier
+              .padding(bottom = 10.dp)
+              .testTag("clock_ampm_badge"),
           ) {
             Text(
               text = amPmStr,
@@ -304,34 +361,82 @@ private fun DigitalReadoutBlock(
       }
     }
 
-    Row(
+    FlowRow(
       horizontalArrangement = Arrangement.spacedBy(10.dp, if (centered) Alignment.CenterHorizontally else Alignment.Start),
-      verticalAlignment = Alignment.CenterVertically,
+      verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
       Text(
         text = dateText,
         style = MaterialTheme.typography.titleMedium,
         color = colors.onSurfaceVariant,
+        modifier = Modifier.align(Alignment.CenterVertically),
       )
-      Surface(
-        shape = CircleShape,
-        color = colors.surfaceContainerHigh,
-        contentColor = colors.onSurfaceVariant,
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(5.dp),
+
+      val chipIcon = when {
+        theme.autoTimeZone && syncStatus.locationPermissionGranted -> Icons.Rounded.MyLocation
+        theme.autoTimeZone -> Icons.Rounded.LocationSearching
+        else -> Icons.Rounded.Public
+      }
+
+      if (onClickTimeZoneChip != null && !isAmbient) {
+        Surface(
+          onClick = onClickTimeZoneChip,
+          shape = CircleShape,
+          color = colors.surfaceContainerHigh,
+          contentColor = colors.onSurfaceVariant,
+          border = BorderStroke(1.dp, colors.outlineVariant),
+          modifier = Modifier.testTag("timezone_sync_chip"),
         ) {
-          Icon(
-            imageVector = Icons.Rounded.Public,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-          )
-          Text(
-            text = tzCity,
-            style = MaterialTheme.typography.labelMedium,
-          )
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            if (syncStatus.isSyncing) {
+              CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(13.dp),
+                color = colors.primary,
+              )
+            } else {
+              Icon(
+                imageVector = chipIcon,
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(14.dp),
+              )
+            }
+            Text(
+              text = tzLabel,
+              style = MaterialTheme.typography.labelMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      } else {
+        Surface(
+          shape = CircleShape,
+          color = colors.surfaceContainerHigh,
+          contentColor = colors.onSurfaceVariant,
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Icon(
+              imageVector = chipIcon,
+              contentDescription = null,
+              modifier = Modifier.size(14.dp),
+            )
+            Text(
+              text = tzLabel,
+              style = MaterialTheme.typography.labelMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
       }
     }
@@ -339,9 +444,239 @@ private fun DigitalReadoutBlock(
 }
 
 @Composable
+private fun DigitalTimeSeconds(
+  secondTickFlow: StateFlow<Long>,
+  timeZoneId: String,
+  style: TextStyle,
+  color: Color,
+  modifier: Modifier = Modifier,
+) {
+  val nowMillis by secondTickFlow.collectAsStateWithLifecycle()
+  val tz = remember(timeZoneId) { TimeZone.getTimeZone(timeZoneId) }
+  val cal = remember(tz) { Calendar.getInstance(tz) }
+  val secStr = remember(nowMillis / 1000L, tz) {
+    cal.timeInMillis = nowMillis
+    String.format(Locale.US, "%02d", cal.get(Calendar.SECOND))
+  }
+  Text(
+    text = secStr,
+    style = style,
+    color = color,
+    modifier = modifier,
+  )
+}
+
+@Composable
+internal fun TimeSyncSettingsDialog(
+  theme: ClockThemeConfig,
+  syncStatus: TimeSyncStatus,
+  onToggleInternetTime: (Boolean) -> Unit,
+  onRequestAutoTimeZone: (Boolean) -> Unit,
+  onSyncNow: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val colors = MaterialTheme.colorScheme
+  val tokens = LocalExpressiveTokens.current
+
+  Dialog(onDismissRequest = onDismiss) {
+    Surface(
+      shape = RoundedCornerShape(tokens.radii.xl),
+      color = colors.surfaceContainerHigh,
+      border = BorderStroke(1.dp, colors.outlineVariant),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(
+        modifier = Modifier.padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column {
+            Text(
+              text = "TIME & TIME ZONE SYNC",
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.primary,
+            )
+            Text(
+              text = "Network & Low-Power Zone",
+              style = MaterialTheme.typography.titleLarge,
+              color = colors.onSurface,
+            )
+          }
+          IconButton(onClick = onDismiss) {
+            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
+          }
+        }
+
+        // Toggle 1: Internet Accurate Time
+        Surface(
+          shape = RoundedCornerShape(tokens.radii.md),
+          color = colors.surfaceContainer,
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+              Text(
+                text = "Internet Accurate Time",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+              )
+              Text(
+                text = "SNTP atomic sync with HTTPS fallback",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+              )
+            }
+            ExpressiveSwitch(
+              checked = theme.autoInternetTime,
+              onCheckedChange = { onToggleInternetTime(!theme.autoInternetTime) },
+              modifier = Modifier.testTag("switch_internet_time"),
+            )
+          }
+        }
+
+        // Toggle 2: Auto Time Zone (Low-Power Coarse Location)
+        Surface(
+          shape = RoundedCornerShape(tokens.radii.md),
+          color = colors.surfaceContainer,
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+              Text(
+                text = "Auto Time Zone (Low Power)",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+              )
+              Text(
+                text = "Uses coarse Wi-Fi/Cell location only (no GPS)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+              )
+            }
+            ExpressiveSwitch(
+              checked = theme.autoTimeZone && syncStatus.locationPermissionGranted,
+              onCheckedChange = {
+                val next = !(theme.autoTimeZone && syncStatus.locationPermissionGranted)
+                onRequestAutoTimeZone(next)
+              },
+              modifier = Modifier.testTag("switch_auto_timezone"),
+            )
+          }
+        }
+
+        if (syncStatus.permissionDeniedNotice) {
+          Text(
+            text = "Coarse location permission was denied. Enable it when prompted to auto-adjust your time zone.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.error,
+          )
+        }
+
+        HorizontalDivider(color = colors.outlineVariant)
+
+        // Diagnostics readout
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          SyncInfoRow(
+            label = "Active Time Zone",
+            value = buildString {
+              append(syncStatus.activeTimeZoneId)
+              if (!syncStatus.detectedPlaceName.isNullOrBlank()) {
+                append(" (${syncStatus.detectedPlaceName})")
+              }
+            },
+          )
+          SyncInfoRow(
+            label = "Time Source",
+            value = syncStatus.timeSourceLabel,
+          )
+          SyncInfoRow(
+            label = "Clock Offset",
+            value = if (syncStatus.lastSyncUtcMillis != null && theme.autoInternetTime) {
+              val sign = if (syncStatus.internetOffsetMs >= 0) "+" else ""
+              val rtt = syncStatus.roundTripMs?.let { " · RTT ${it}ms" } ?: ""
+              "$sign${syncStatus.internetOffsetMs}ms$rtt"
+            } else {
+              "Not synced"
+            },
+          )
+          if (syncStatus.locationSourceLabel != null) {
+            SyncInfoRow(
+              label = "Location Mode",
+              value = syncStatus.locationSourceLabel,
+            )
+          }
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+        ) {
+          OutlinedButton(onClick = onDismiss, shape = CircleShape) {
+            Text(stringResource(R.string.cd_close))
+          }
+          Button(
+            onClick = onSyncNow,
+            enabled = !syncStatus.isSyncing,
+            shape = CircleShape,
+            modifier = Modifier.testTag("sync_now_button"),
+          ) {
+            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (syncStatus.isSyncing) "Syncing…" else "Sync Now")
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SyncInfoRow(label: String, value: String) {
+  val colors = MaterialTheme.colorScheme
+  val tokens = LocalExpressiveTokens.current
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodyMedium,
+      color = colors.onSurfaceVariant,
+    )
+    Text(
+      text = value,
+      style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFamily),
+      color = colors.onSurface,
+      textAlign = TextAlign.End,
+      maxLines = 1,
+      overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+  }
+}
+
+@Composable
 private fun WorldClockSection(
-  nowMillis: Long,
+  minuteBucket: Long,
+  minuteTickMillis: Long,
+  activeTimeZoneId: String,
   use24h: Boolean,
+  showAmPm: Boolean,
   cities: List<WorldCity>,
   onOpenAddCity: () -> Unit,
   onRemoveCity: (WorldCity) -> Unit,
@@ -360,24 +695,23 @@ private fun WorldClockSection(
         style = MaterialTheme.typography.titleLarge,
         color = colors.onSurface,
       )
-      Button(
-        onClick = onOpenAddCity,
+      Surface(
         shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(
-          containerColor = colors.secondaryContainer,
-          contentColor = colors.onSecondaryContainer,
-        ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        modifier = Modifier.testTag("add_city_button"),
+        color = colors.surfaceContainerHigh,
+        border = BorderStroke(1.dp, colors.outlineVariant),
       ) {
-        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(stringResource(R.string.add_city))
+        Text(
+          text = if (cities.size == 1) "1 city" else "${cities.size} cities",
+          style = MaterialTheme.typography.labelMedium,
+          color = colors.onSurfaceVariant,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+        )
       }
     }
 
     if (cities.isEmpty()) {
       Surface(
+        onClick = onOpenAddCity,
         shape = RoundedCornerShape(tokens.radii.lg),
         color = colors.surfaceContainer,
         border = BorderStroke(1.dp, colors.outlineVariant),
@@ -415,8 +749,11 @@ private fun WorldClockSection(
               rowCities.forEach { city ->
                 WorldCityCard(
                   city = city,
-                  nowMillis = nowMillis,
+                  minuteBucket = minuteBucket,
+                  minuteTickMillis = minuteTickMillis,
+                  activeTimeZoneId = activeTimeZoneId,
                   use24h = use24h,
+                  showAmPm = showAmPm,
                   onRemove = { onRemoveCity(city) },
                   modifier = Modifier.weight(1f),
                 )
@@ -435,8 +772,11 @@ private fun WorldClockSection(
 @Composable
 private fun WorldCityCard(
   city: WorldCity,
-  nowMillis: Long,
+  minuteBucket: Long,
+  minuteTickMillis: Long,
+  activeTimeZoneId: String,
   use24h: Boolean,
+  showAmPm: Boolean,
   onRemove: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -444,33 +784,45 @@ private fun WorldCityCard(
   val tokens = LocalExpressiveTokens.current
 
   val cityTz = remember(city.timeZoneId) { TimeZone.getTimeZone(city.timeZoneId) }
-  val timeFormatted = remember(nowMillis / 1000L, use24h, city.timeZoneId) {
-    val pattern = if (use24h) "HH:mm" else "h:mm a"
-    SimpleDateFormat(pattern, Locale.getDefault()).apply { timeZone = cityTz }.format(Date(nowMillis))
+  val activeTz = remember(activeTimeZoneId) { TimeZone.getTimeZone(activeTimeZoneId) }
+  val timeFormatter = remember(use24h, showAmPm, cityTz) {
+    val pattern = when {
+      use24h -> "HH:mm"
+      showAmPm -> "h:mm a"
+      else -> "h:mm"
+    }
+    SimpleDateFormat(pattern, Locale.getDefault()).apply { timeZone = cityTz }
   }
-  val cityCal = remember(nowMillis / 60_000L, city.timeZoneId) {
-    Calendar.getInstance(cityTz).apply { timeInMillis = nowMillis }
+  val timeFormatted = remember(minuteBucket, timeFormatter) {
+    timeFormatter.format(Date(minuteTickMillis))
   }
-  val localCal = remember(nowMillis / 60_000L) {
-    Calendar.getInstance().apply { timeInMillis = nowMillis }
-  }
-  val cityHour = cityCal.get(Calendar.HOUR_OF_DAY)
-  val isDaytime = cityHour in 6..17
 
-  val dayDiffText = remember(
-    cityCal.get(Calendar.YEAR),
-    cityCal.get(Calendar.DAY_OF_YEAR),
-    localCal.get(Calendar.YEAR),
-    localCal.get(Calendar.DAY_OF_YEAR),
-  ) {
+  val cityCal = remember(cityTz) { Calendar.getInstance(cityTz) }
+  val localCal = remember(activeTz) { Calendar.getInstance(activeTz) }
+  val (cityHour, dayDiffText) = remember(minuteBucket, cityTz, activeTz) {
+    cityCal.timeInMillis = minuteTickMillis
+    localCal.timeInMillis = minuteTickMillis
+    val hr = cityCal.get(Calendar.HOUR_OF_DAY)
     val cityDays = cityCal.get(Calendar.YEAR) * 400 + cityCal.get(Calendar.DAY_OF_YEAR)
     val localDays = localCal.get(Calendar.YEAR) * 400 + localCal.get(Calendar.DAY_OF_YEAR)
-    when {
+    val dayWord = when {
       cityDays == localDays -> "Today"
       cityDays > localDays -> "Tomorrow"
       else -> "Yesterday"
     }
+    val diffMinutes = (cityTz.getOffset(minuteTickMillis) - activeTz.getOffset(minuteTickMillis)) / 60_000
+    val offsetText = if (diffMinutes == 0) {
+      "Same time"
+    } else {
+      val sign = if (diffMinutes > 0) "+" else "-"
+      val absMins = kotlin.math.abs(diffMinutes)
+      val h = absMins / 60
+      val m = absMins % 60
+      if (m == 0) "$sign${h}h" else "$sign${h}h${m}m"
+    }
+    hr to "$dayWord · $offsetText"
   }
+  val isDaytime = cityHour in 6..17
 
   Surface(
     shape = RoundedCornerShape(tokens.radii.lg),
@@ -479,15 +831,24 @@ private fun WorldCityCard(
     modifier = modifier,
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 18.dp, vertical = 16.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .padding(end = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
         Text(
           text = city.name,
           style = MaterialTheme.typography.titleMedium,
           color = colors.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -503,6 +864,8 @@ private fun WorldCityCard(
             text = dayDiffText,
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       }
@@ -533,9 +896,10 @@ private fun WorldCityCard(
 }
 
 @Composable
-private fun AddCityDialog(
-  nowMillis: Long,
+internal fun AddCityDialog(
+  minuteTickMillis: Long,
   use24h: Boolean,
+  showAmPm: Boolean = true,
   existingCities: List<WorldCity>,
   onSelectCity: (WorldCity) -> Unit,
   onDismiss: () -> Unit,
@@ -594,13 +958,22 @@ private fun AddCityDialog(
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           items(filtered, key = { "${it.name}_${it.timeZoneId}" }) { city ->
-            val timeStr = remember(nowMillis / 60_000L, use24h, city.timeZoneId) {
-              val pattern = if (use24h) "HH:mm" else "h:mm a"
-              SimpleDateFormat(pattern, Locale.getDefault())
-                .apply { timeZone = TimeZone.getTimeZone(city.timeZoneId) }
-                .format(Date(nowMillis))
+            val timeFormatter = remember(use24h, showAmPm, city.timeZoneId) {
+              val pattern = when {
+                use24h -> "HH:mm"
+                showAmPm -> "h:mm a"
+                else -> "h:mm"
+              }
+              SimpleDateFormat(pattern, Locale.getDefault()).apply {
+                timeZone = TimeZone.getTimeZone(city.timeZoneId)
+              }
             }
-            val alreadyAdded = existingCities.any { it.name == city.name }
+            val timeStr = remember(minuteTickMillis / 60_000L, timeFormatter) {
+              timeFormatter.format(Date(minuteTickMillis))
+            }
+            val alreadyAdded = existingCities.any {
+              it.name == city.name && it.timeZoneId == city.timeZoneId
+            }
             Surface(
               onClick = { onSelectCity(city) },
               enabled = !alreadyAdded,
@@ -614,16 +987,24 @@ private fun AddCityDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Column {
+                Column(
+                  modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                ) {
                   Text(
                     text = city.name,
                     style = MaterialTheme.typography.titleMedium,
                     color = if (alreadyAdded) colors.onSurfaceVariant else colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                   Text(
                     text = city.timeZoneId,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 }
                 Text(

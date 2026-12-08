@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.ColorScheme
@@ -80,6 +81,7 @@ private fun animatedColorScheme(target: ColorScheme): ColorScheme {
 @Composable
 fun ChronosTheme(
   config: ClockThemeConfig = ClockThemeConfig(),
+  forceDarkSystemBars: Boolean = false,
   content: @Composable () -> Unit,
 ) {
   val rawScheme = remember(config.seedColorHex, config.scheme, config.surface) {
@@ -87,6 +89,7 @@ fun ChronosTheme(
   }
   val colorScheme = animatedColorScheme(rawScheme)
   val isDark = config.surface != SurfaceMode.LIGHT
+  val useLightBarIcons = !isDark && !forceDarkSystemBars
 
   val displayFamily = remember(config.font) { displayFontFamilyFor(config.font) }
   val radii = remember(config.roundness) { DynamicColorEngine.radiiFor(config.roundness) }
@@ -106,9 +109,12 @@ fun ChronosTheme(
     SideEffect {
       val window = (view.context as? Activity)?.window
       if (window != null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          window.isNavigationBarContrastEnforced = false
+        }
         WindowCompat.getInsetsController(window, view).apply {
-          isAppearanceLightStatusBars = !isDark
-          isAppearanceLightNavigationBars = !isDark
+          isAppearanceLightStatusBars = useLightBarIcons
+          isAppearanceLightNavigationBars = useLightBarIcons
         }
       }
     }

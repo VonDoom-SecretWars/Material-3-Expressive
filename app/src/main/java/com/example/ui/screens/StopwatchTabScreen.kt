@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,7 +26,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -40,11 +46,14 @@ import com.example.ui.components.ExpressiveIconButton
 import com.example.ui.components.MorphingPlayButton
 import com.example.ui.theme.LocalExpressiveTokens
 import java.util.Locale
+import kotlinx.coroutines.isActive
 
 @Composable
 fun StopwatchTabScreen(
-  elapsedMs: Long,
+  accumulatedMs: Long,
+  startElapsedMs: Long,
   isRunning: Boolean,
+  isForeground: Boolean,
   laps: List<StopwatchLap>,
   onToggle: () -> Unit,
   onReset: () -> Unit,
@@ -54,8 +63,7 @@ fun StopwatchTabScreen(
   val colors = MaterialTheme.colorScheme
   val tokens = LocalExpressiveTokens.current
 
-  val (mainText, centisText) = formatStopwatchParts(elapsedMs)
-  val idleLabel = if (elapsedMs > 0L) stringResource(R.string.action_resume) else stringResource(R.string.action_start)
+  val idleLabel = if (accumulatedMs > 0L) stringResource(R.string.action_resume) else stringResource(R.string.action_start)
 
   val (minSplit, maxSplit) = remember(laps) {
     if (laps.size > 1) {
@@ -69,7 +77,7 @@ fun StopwatchTabScreen(
     modifier = modifier
       .fillMaxSize()
       .verticalScroll(rememberScrollState())
-      .padding(bottom = 112.dp),
+      .padding(bottom = 160.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     Surface(
@@ -83,31 +91,12 @@ fun StopwatchTabScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(26.dp),
       ) {
-        Row(
-          verticalAlignment = Alignment.Bottom,
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          Text(
-            text = mainText,
-            style = MaterialTheme.typography.displayLarge.copy(
-              fontFamily = tokens.displayFamily,
-              fontWeight = tokens.clockFontWeight,
-              fontSize = 62.sp,
-              fontFeatureSettings = "tnum",
-            ),
-            color = colors.onSurface,
-          )
-          Text(
-            text = centisText,
-            style = MaterialTheme.typography.headlineLarge.copy(
-              fontFamily = tokens.monoFamily,
-              fontWeight = FontWeight.Bold,
-              fontFeatureSettings = "tnum",
-            ),
-            color = colors.primary,
-            modifier = Modifier.padding(bottom = 8.dp),
-          )
-        }
+        StopwatchDigitsReadout(
+          accumulatedMs = accumulatedMs,
+          startElapsedMs = startElapsedMs,
+          isRunning = isRunning,
+          isForeground = isForeground,
+        )
 
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -129,7 +118,7 @@ fun StopwatchTabScreen(
 
           Button(
             onClick = onRecordLap,
-            enabled = isRunning || elapsedMs > 0L,
+            enabled = isRunning || accumulatedMs > 0L,
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
               containerColor = colors.secondaryContainer,
@@ -175,11 +164,16 @@ fun StopwatchTabScreen(
             modifier = Modifier.fillMaxWidth(),
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Row(
+                modifier = Modifier
+                  .weight(1f)
+                  .padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
@@ -245,6 +239,62 @@ private fun LapBadge(
       text = label.uppercase(),
       style = MaterialTheme.typography.labelSmall,
       modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+    )
+  }
+}
+
+@Composable
+private fun StopwatchDigitsReadout(
+  accumulatedMs: Long,
+  startElapsedMs: Long,
+  isRunning: Boolean,
+  isForeground: Boolean,
+) {
+  val colors = MaterialTheme.colorScheme
+  val tokens = LocalExpressiveTokens.current
+
+  var liveElapsedMs by remember(accumulatedMs, startElapsedMs, isRunning, isForeground) {
+    mutableLongStateOf(
+      if (isRunning) accumulatedMs + (SystemClock.elapsedRealtime() - startElapsedMs).coerceAtLeast(0L)
+      else accumulatedMs,
+    )
+  }
+
+  LaunchedEffect(isRunning, isForeground, startElapsedMs, accumulatedMs) {
+    if (isRunning && isForeground) {
+      while (isActive) {
+        withFrameNanos {
+          liveElapsedMs = accumulatedMs + (SystemClock.elapsedRealtime() - startElapsedMs).coerceAtLeast(0L)
+        }
+      }
+    }
+  }
+
+  val (mainText, centisText) = formatStopwatchParts(liveElapsedMs)
+
+  Row(
+    verticalAlignment = Alignment.Bottom,
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    Text(
+      text = mainText,
+      style = MaterialTheme.typography.displayLarge.copy(
+        fontFamily = tokens.displayFamily,
+        fontWeight = tokens.clockFontWeight,
+        fontSize = 62.sp,
+        fontFeatureSettings = "tnum",
+      ),
+      color = colors.onSurface,
+    )
+    Text(
+      text = centisText,
+      style = MaterialTheme.typography.headlineLarge.copy(
+        fontFamily = tokens.monoFamily,
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum",
+      ),
+      color = colors.primary,
+      modifier = Modifier.padding(bottom = 8.dp),
     )
   }
 }

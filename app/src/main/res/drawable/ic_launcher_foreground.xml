@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/chronos_app_icon_1795457955388"
+        android:drawable="@drawable/doomsday_oneui_clock_icon_1795494359849"
         android:gravity="center" />
 </layer-list>

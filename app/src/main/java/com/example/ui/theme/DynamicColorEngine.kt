@@ -41,7 +41,7 @@ object DynamicColorEngine {
     val r = (color.red * 255f).toInt().coerceIn(0, 255)
     val g = (color.green * 255f).toInt().coerceIn(0, 255)
     val b = (color.blue * 255f).toInt().coerceIn(0, 255)
-    return String.format("#%02X%02X%02X", r, g, b)
+    return String.format(java.util.Locale.US, "#%02X%02X%02X", r, g, b)
   }
 
   fun hexToHsl(hex: String): HslColor {

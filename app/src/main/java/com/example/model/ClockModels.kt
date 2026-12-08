@@ -94,7 +94,89 @@ enum class CornerStyle(val id: String, val label: String) {
   }
 }
 
+enum class AodOrientationMode(val id: String, val label: String) {
+  AUTO("auto", "Auto"),
+  VERTICAL("vertical", "Vertical"),
+  HORIZONTAL("horizontal", "Horizontal");
+
+  companion object {
+    fun fromId(id: String): AodOrientationMode = entries.firstOrNull { it.id == id } ?: AUTO
+  }
+}
+
+enum class AodStyle(val id: String, val label: String) {
+  WALLPAPER("wallpaper", "Full"),
+  STANDBY("standby", "Edge Glow"),
+  MEGA_TYPE("mega", "Split"),
+  OLED_MINIMAL("oled", "Pure OLED");
+
+  companion object {
+    fun fromId(id: String): AodStyle = entries.firstOrNull { it.id == id } ?: WALLPAPER
+  }
+}
+
+enum class AodClockStyle(val id: String, val label: String) {
+  EDITORIAL("editorial", "One UI Serif"),
+  STACKED_BOLD("stacked", "Stacked"),
+  ADAPTIVE_ROUND("round", "Round"),
+  GLOW_OUTLINE("outline", "Glass Outline"),
+  ANALOG_MINIMAL("analog", "One UI Analog"),
+  MINIMAL_LINE("minimal", "Hairline"),
+  CLASSIC_DIGITAL("classic", "Classic");
+
+  companion object {
+    fun fromId(id: String): AodClockStyle = entries.firstOrNull { it.id == id } ?: EDITORIAL
+  }
+}
+
+enum class AodClockPosition(val id: String, val label: String) {
+  TOP("top", "Upper"),
+  CENTER("center", "Center"),
+  BOTTOM("bottom", "Lower");
+
+  companion object {
+    fun fromId(id: String): AodClockPosition = entries.firstOrNull { it.id == id } ?: CENTER
+  }
+}
+
+enum class AodWallpaperPreset(val id: String, val label: String) {
+  DOOMSDAY_NEBULA("doomsday_nebula", "Doomsday Nebula"),
+  EMERALD_AURORA("emerald_aurora", "Emerald Aurora"),
+  OBSIDIAN_RIDGE("obsidian_ridge", "Obsidian Ridge"),
+  CUSTOM_PHOTO("custom", "My Photo"),
+  PURE_BLACK("none", "Pure Black");
+
+  companion object {
+    fun fromId(id: String): AodWallpaperPreset = entries.firstOrNull { it.id == id } ?: DOOMSDAY_NEBULA
+  }
+}
+
+enum class AodWallpaperEffect(val id: String, val label: String) {
+  NONE("none", "Original"),
+  BLUR("blur", "Blur"),
+  FRAME("frame", "Frame"),
+  DUOTONE("duotone", "Mono Tint");
+
+  companion object {
+    fun fromId(id: String): AodWallpaperEffect = entries.firstOrNull { it.id == id } ?: NONE
+  }
+}
+
+enum class LockscreenShortcut(val id: String, val label: String) {
+  ALARMS("alarms", "Alarms"),
+  TIMER("timer", "Timer"),
+  STOPWATCH("stopwatch", "Stopwatch"),
+  WORLD_CLOCK("world", "Cities"),
+  AOD("aod", "AOD"),
+  NONE("none", "Off");
+
+  companion object {
+    fun fromId(id: String): LockscreenShortcut = entries.firstOrNull { it.id == id } ?: NONE
+  }
+}
+
 data class ClockThemeConfig(
+  val customAppName: String = "Avengers:Doomsday Clock",
   val seedColorHex: String = "#16C768",
   val scheme: PaletteScheme = PaletteScheme.EXPRESSIVE,
   val surface: SurfaceMode = SurfaceMode.DARK,
@@ -106,9 +188,49 @@ data class ClockThemeConfig(
   val clockWeight: Int = 700,
   val roundness: CornerStyle = CornerStyle.EXPRESSIVE,
   val use24h: Boolean = false,
+  val showAmPm: Boolean = true,
   val showSeconds: Boolean = true,
   val showNumbers: Boolean = true,
   val alarmTone: String = "marimba",
+  val autoInternetTime: Boolean = true,
+  val autoTimeZone: Boolean = false,
+  val aodOrientation: AodOrientationMode = AodOrientationMode.AUTO,
+  val aodStyle: AodStyle = AodStyle.WALLPAPER,
+  val aodClockStyle: AodClockStyle = AodClockStyle.EDITORIAL,
+  val aodClockPosition: AodClockPosition = AodClockPosition.CENTER,
+  val aodClockScale: Float = 1.0f,
+  val aodClockWeight: Int = 700,
+  val aodClockOffsetY: Float = 0f,
+  val aodAdaptToWallpaper: Boolean = true,
+  val aodColorPaletteIndex: Int = -1,
+  val aodWallpaper: AodWallpaperPreset = AodWallpaperPreset.DOOMSDAY_NEBULA,
+  val aodWallpaperEffect: AodWallpaperEffect = AodWallpaperEffect.NONE,
+  val aodHasCustomWallpaper: Boolean = false,
+  val aodWallpaperBrightness: Float = 0.48f,
+  val aodNightRedMode: Boolean = false,
+  val aodKeepScreenOn: Boolean = true,
+  val aodShowNextAlarmWidget: Boolean = true,
+  val aodShowWorldCityWidget: Boolean = true,
+  val aodLeftShortcut: LockscreenShortcut = LockscreenShortcut.ALARMS,
+  val aodRightShortcut: LockscreenShortcut = LockscreenShortcut.TIMER,
+)
+
+data class BatteryStatus(
+  val percent: Int = 100,
+  val isCharging: Boolean = false,
+)
+
+data class TimeSyncStatus(
+  val activeTimeZoneId: String = java.util.TimeZone.getDefault().id,
+  val detectedPlaceName: String? = null,
+  val internetOffsetMs: Long = 0L,
+  val roundTripMs: Long? = null,
+  val timeSourceLabel: String = "Device Clock",
+  val locationSourceLabel: String? = null,
+  val lastSyncUtcMillis: Long? = null,
+  val isSyncing: Boolean = false,
+  val locationPermissionGranted: Boolean = false,
+  val permissionDeniedNotice: Boolean = false,
 )
 
 data class CuratedPreset(
